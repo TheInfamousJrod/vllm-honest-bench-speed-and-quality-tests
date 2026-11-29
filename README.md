@@ -116,6 +116,7 @@ python3 report_html.py ./runs/<run-dir> --baseline ./runs/<baseline-dir> > repor
 ## Companion Repositories
 - **Model-agnostic NVLink-pair & zero-NVLink pure-PCIe vLLM collectives (`TP2`/`TP4`/`TP8`):** [`TheInfamousJrod/vllm-nvlink-pair-comm`](https://github.com/TheInfamousJrod/vllm-nvlink-pair-comm)
 - **100% weight-lossless Inkling-2-Mini SM86 / RTX 3090 tuning toolkit (NVLink-agnostic):** [`TheInfamousJrod/inkling2-sm86-lossless-tuning`](https://github.com/TheInfamousJrod/inkling2-sm86-lossless-tuning)
+- **Upstream vLLM patches & SM86 CUDA-graph recipe for `incoai/Inkling-2-Mini-DFlash2` (+23% to +54%):** [`TheInfamousJrod/inkling2-dflash2-vllm`](https://github.com/TheInfamousJrod/inkling2-dflash2-vllm)
 
 ## License
 Apache 2.0.
