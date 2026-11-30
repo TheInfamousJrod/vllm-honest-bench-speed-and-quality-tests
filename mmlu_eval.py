@@ -40,12 +40,13 @@ def post(path, body, timeout=180):
 
 rows = [json.loads(l) for l in open(a.data)][: a.n]
 
-# Probe whether server's chat template accepts chat_template_kwargs={"reasoning_effort": "none"}
+# Probe whether server's chat template accepts chat_template_kwargs={"reasoning_effort": "none", "enable_thinking": False}
+NOTHINK_KWARGS = {"reasoning_effort": "none", "enable_thinking": False}
 USE_NOTHINK = True
 try:
     post("/tokenize", {
         "model": a.model, "messages": [{"role": "user", "content": "Hi"}],
-        "add_generation_prompt": True, "chat_template_kwargs": {"reasoning_effort": "none"},
+        "add_generation_prompt": True, "chat_template_kwargs": NOTHINK_KWARGS,
     })
 except Exception:
     USE_NOTHINK = False
@@ -67,7 +68,7 @@ if a.assistant_prefix == "auto":
         try:
             tb = {"model": a.model, "messages": [{"role": "user", "content": "Answer A, B, C, or D only: 1+1=?\nA. 1\nB. 2\nC. 3\nD. 4"}], "add_generation_prompt": True}
             if USE_NOTHINK:
-                tb["chat_template_kwargs"] = {"reasoning_effort": "none"}
+                tb["chat_template_kwargs"] = NOTHINK_KWARGS
             h0 = post("/tokenize", tb)["tokens"]
             r0 = post("/v1/completions", {"model": a.model, "prompt": h0, "max_tokens": 1, "temperature": 0})
             tok0 = (r0["choices"][0].get("text") or "").strip()
@@ -96,7 +97,7 @@ def ask(r):
                 "add_generation_prompt": True,
             }
             if USE_NOTHINK:
-                tok_body["chat_template_kwargs"] = {"reasoning_effort": "none"}
+                tok_body["chat_template_kwargs"] = NOTHINK_KWARGS
             head = post("/tokenize", tok_body)["tokens"]
             res = post("/v1/completions", {
                 "model": a.model, "prompt": head + SUFFIX,
