@@ -113,8 +113,11 @@ python3 report_html.py ./runs/<run-dir> --baseline ./runs/<baseline-dir> > repor
 - **SPEED-Bench dataset:** Fetched on demand from [`nvidia/SPEED-Bench`](https://huggingface.co/datasets/nvidia/SPEED-Bench) (NVIDIA Corporation, Apache 2.0).
 - **MMLU dataset:** Fetched on demand from [`cais/mmlu`](https://huggingface.co/datasets/cais/mmlu) (Hendrycks et al., MIT).
 
-## Companion Repositories
-- **Model-agnostic NVLink-pair & zero-NVLink pure-PCIe vLLM collectives (`TP2`/`TP4`/`TP8`):** [`TheInfamousJrod/vllm-nvlink-pair-comm`](https://github.com/TheInfamousJrod/vllm-nvlink-pair-comm)
+## Companion Repositories & Mirrors
+- **Interactive Hardware x Model Benchmark Hub:** [GitHub Repo](https://github.com/TheInfamousJrod/local-llm-hardware-benchmarks) | [Live GitHub Pages](https://theinfamousjrod.github.io/local-llm-hardware-benchmarks/) | [Live HF Space](https://huggingface.co/spaces/ronburgundyswanson/local-llm-hardware-benchmarks) | [HF Benchmark Dataset](https://huggingface.co/datasets/ronburgundyswanson/local-llm-hardware-benchmarks-data)
+- **Hugging Face Mirror & Collection:** [`ronburgundyswanson/vllm-honest-bench-speed-and-quality-tests`](https://huggingface.co/datasets/ronburgundyswanson/vllm-honest-bench-speed-and-quality-tests) | [Full Toolkit Collection](https://huggingface.co/collections/ronburgundyswanson/local-llm-hardware-benchmarks-and-vllm-tuning-toolkits-6b1474aa4df96aab3c8ed7f6)
+- **Qwen4-35B-A3B SM86 & SM120 tuning (`1x/2x/4x/6x RTX 3090` & `1x RTX 5090`):** [`TheInfamousJrod/qwen4-35b-a3b-sm86-sm120-tuning`](https://github.com/TheInfamousJrod/qwen4-35b-a3b-sm86-sm120-tuning)
+- **Model-agnostic NVLink-pair & zero-NVLink pure-PCIe vLLM collectives (`TP2`/`TP4`/`TP8`, PP-safe):** [`TheInfamousJrod/vllm-nvlink-pair-comm`](https://github.com/TheInfamousJrod/vllm-nvlink-pair-comm)
 - **100% weight-lossless Inkling-2-Mini SM86 / RTX 3090 tuning toolkit (NVLink-agnostic):** [`TheInfamousJrod/inkling2-sm86-lossless-tuning`](https://github.com/TheInfamousJrod/inkling2-sm86-lossless-tuning)
 - **Upstream vLLM patches & SM86 CUDA-graph recipe for `incoai/Inkling-2-Mini-DFlash2` (+23% to +54%):** [`TheInfamousJrod/inkling2-dflash2-vllm`](https://github.com/TheInfamousJrod/inkling2-dflash2-vllm)
 
