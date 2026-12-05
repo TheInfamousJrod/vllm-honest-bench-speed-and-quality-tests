@@ -1,6 +1,6 @@
 # vllm-honest-bench-speed-and-quality-tests
 
-**An honest, end-to-end speed, long-context, prefix-cache, and quality-gate benchmark harness for any live OpenAI-compatible vLLM endpoint (any GPU, any model, Docker or native Python).**
+**An end-to-end speed, long-context, prefix-cache, and quality-gate benchmark harness for any live OpenAI-compatible vLLM endpoint (any GPU, any model, Docker or native Python).**
 
 Most local LLM benchmarks quote a single cherry-picked `tok/s` number on a short, repetitive prompt without checking whether quantization, aggressive speculative settings, or aggressive undervolting quietly broke accuracy, tool calling, or long-context recall.
 

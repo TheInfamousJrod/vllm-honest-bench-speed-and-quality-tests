@@ -323,7 +323,7 @@ if not a.no_speedbench and _have_sb_data:
         step(f"SPEED-Bench {tag}", conc)
         before = spec_counters()
         cmd = CLIENT + ["vllm", "bench", "serve", "--backend", "openai-chat", "--endpoint", "/v1/chat/completions",
-                        "--base-url", a.base, "--model", MODEL, "--tokenizer", a.tokenizer,
+                        "--base-url", a.base, "--model", MODEL, "--tokenizer", a.tokenizer, "--trust-remote-code",
                         "--dataset-name", "speed_bench", "--dataset-path", "/work/data/speedbench-data",
                         "--speed-bench-dataset-subset", subset, "--speed-bench-output-len", "1024",
                         "--max-concurrency", str(conc), "--num-prompts", str(n), "--seed", "0",
