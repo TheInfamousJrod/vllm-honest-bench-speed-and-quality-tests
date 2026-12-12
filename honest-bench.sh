@@ -292,6 +292,13 @@ SB_FLAGS=()
 [ "$RUN_SB" = 0 ] && SB_FLAGS+=(--no-speedbench)
 [ "$SKIP_VISION" = 1 ] && SB_FLAGS+=(--skip-vision)
 
+GATE_FAIL=0
+SB_RC=0
+MMLU_RC=0
+GSM_RC=0
+REP_RC=0
+HTML_RC=0
+
 python3 -I "$HERE/speedbench.py" \
   --base "$BASE_URL" \
   --tokenizer "$TOKENIZER" \
@@ -299,7 +306,9 @@ python3 -I "$HERE/speedbench.py" \
   --data "$DATA_DIR/speedbench-data" \
   "${SB_FLAGS[@]}" \
   > "$RUN_DIR/speedbench.log" 2>&1
-echo "   speed & quality battery exit $?"
+SB_RC=$?
+echo "   speed & quality battery exit $SB_RC"
+[ "$SB_RC" -ne 0 ] && GATE_FAIL=1
 
 if [ "$RUN_MMLU" = 1 ]; then
   if [ -f "$DATA_DIR/mmlu_57x20.jsonl" ]; then
@@ -309,7 +318,9 @@ if [ "$RUN_MMLU" = 1 ]; then
       --data "$DATA_DIR/mmlu_57x20.jsonl" --out "$RUN_DIR/mmlu/mmlu.json" \
       --n "$NM" --workers 4 \
       > "$RUN_DIR/mmlu/mmlu.log" 2>&1
-    echo "   MMLU-$NM exit $?"
+    MMLU_RC=$?
+    echo "   MMLU-$NM exit $MMLU_RC"
+    [ "$MMLU_RC" -ne 0 ] && GATE_FAIL=1
   else
     echo "   MMLU skipped ($DATA_DIR/mmlu_57x20.jsonl not found; run 'python3 prepare_data.py --mmlu')"
   fi
@@ -327,7 +338,9 @@ if [ "$RUN_GSM" = 1 ]; then
     --use-chat-completions --max-tokens 4096 --temperature 0 \
     --num-questions "$NQ" --max-concurrency 16 \
     > "$RUN_DIR/gsm8k/gsm8k-chat.log" 2>&1
-  echo "   GSM8K-$NQ exit $?"
+  GSM_RC=$?
+  echo "   GSM8K-$NQ exit $GSM_RC"
+  [ "$GSM_RC" -ne 0 ] && GATE_FAIL=1
 fi
 
 [ -n "$TELPID" ] && kill "$TELPID" 2>/dev/null || true
@@ -338,9 +351,17 @@ TELPID=""; HOSTPID=""
 hw after
 echo "ended=$(date -Is)" >> "$RUN_DIR/run-config.txt"
 
-python3 -I "$HERE/report.py" "$RUN_DIR" > "$RUN_DIR/report.txt" 2> "$RUN_DIR/report.stderr"
-python3 -I "$HERE/report_html.py" "$RUN_DIR" ${BASELINE:+--baseline "$BASELINE"} > "$RUN_DIR/report.html" 2>> "$RUN_DIR/report.stderr"
+python3 -I "$HERE/report.py" --check "$RUN_DIR" > "$RUN_DIR/report.txt" 2> "$RUN_DIR/report.stderr"
+REP_RC=$?
+[ "$REP_RC" -ne 0 ] && GATE_FAIL=1
+python3 -I "$HERE/report_html.py" --check "$RUN_DIR" ${BASELINE:+--baseline "$BASELINE"} > "$RUN_DIR/report.html" 2>> "$RUN_DIR/report.stderr"
+HTML_RC=$?
+[ "$HTML_RC" -ne 0 ] && GATE_FAIL=1
 
 echo
 cat "$RUN_DIR/report.txt" 2>/dev/null
 echo "HTML report: $RUN_DIR/report.html"
+if [ "$GATE_FAIL" -ne 0 ]; then
+  echo "QUALITY/EVAL GATE FAILED (speedbench=$SB_RC, mmlu=$MMLU_RC, gsm8k=$GSM_RC, report=$REP_RC, html=$HTML_RC)" >&2
+  exit 1
+fi

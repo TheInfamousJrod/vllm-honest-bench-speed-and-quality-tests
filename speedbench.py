@@ -469,7 +469,7 @@ GOLDENS = [
     ("echo_exact", "Write exactly this and nothing else: BENCH-OK-42", "equals", "BENCH-OK-42"),
     ("cap_australia", "What is the capital of Australia? Reply with only the city name.", "contains", "canberra"),
     ("bool_logic", "Evaluate: True and not False or False. Reply with only True or False.", "regex", r"\bTrue\b"),
-    ("json_ints", "Reply with strict JSON and no prose: a JSON array of the integers 1 through 3.", "json_ints", [1, 2, 3]),
+    ("json_ints", "Reply with strict JSON only (no prose, no markdown code fences): a JSON array of the integers 1 through 3.", "json_ints", [1, 2, 3]),
     ("multi_hop", "A train leaves at 9:47 and arrives at 13:15. How many minutes is the trip? Reply with only the number.", "contains", "208"),
 ]
 LABEL = {"frac_compare": "8/9", "bool_logic": "True"}
@@ -483,11 +483,11 @@ def check(kind, exp, t):
     if kind == "equals":
         return t.strip().strip('.*"\'').lower() == exp.lower()
     if kind == "json_ints":
-        m = re.search(r"\[[^\]]*\]", t)
         try:
-            return bool(m) and json.loads(m.group(0)) == exp
-        except json.JSONDecodeError:
+            obj = json.loads(t.strip())
+        except (json.JSONDecodeError, TypeError):
             return False
+        return isinstance(obj, list) and all(type(x) is int for x in obj) and obj == exp
     return False
 
 

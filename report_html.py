@@ -16,6 +16,7 @@ from pathlib import Path
 ap = argparse.ArgumentParser()
 ap.add_argument("run_dir")
 ap.add_argument("--baseline", default=None, help="Explicit baseline run directory to compare against")
+ap.add_argument("--check", action="store_true", help="Exit non-zero if any active quality or eval gate failed")
 cli = ap.parse_args()
 
 D = Path(cli.run_dir)
@@ -185,6 +186,7 @@ def cellstats(c):
                    sum(len(r["recall"]) for r in runs if r.get("answered", True))),
         "warm_recall": (wrec_ok, wrec_tot) if wrec_tot else None,
         "noans": sum(1 for r in runs if r.get("answered") is False),
+        "warm_noans": sum(1 for r in runs if r.get("warm_answered") is False),
         "cache": (sum(1 for r in runs if r.get("cache_match")), sum(1 for r in runs if r.get("cache_match") is not None)),
         "errors": sum(1 for r in runs if r["cold"].get("error") or r["warm"].get("error")),
         "n": len(runs),
@@ -215,9 +217,18 @@ def parse_mmlu(run_dir):
         return None
 
 
+gsm_present = (D / "gsm8k" / "gsm8k-chat.log").exists()
 gsm, gsm_invalid = parse_gsm8k(D)
+gsm_ok = (not gsm_present) or (gsm is not None and (gsm_invalid is None or gsm_invalid <= 5.0))
+
+mmlu_present = (D / "mmlu" / "mmlu.json").exists()
 mmlu_data = parse_mmlu(D)
-mmlu_sum = (mmlu_data or {}).get("summary")
+_ms_raw = (mmlu_data or {}).get("summary")
+mmlu_sum = _ms_raw if isinstance(_ms_raw, dict) else None
+mmlu_n = int(mmlu_sum.get("n") or 0) if mmlu_sum else 0
+mmlu_errs = int(mmlu_sum.get("errors") or 0) if mmlu_sum else 0
+mmlu_nolet = int(mmlu_sum.get("no_letter") or 0) if mmlu_sum else 0
+mmlu_ok = (not mmlu_present) or (mmlu_sum is not None and mmlu_n > 0 and mmlu_errs == 0 and mmlu_nolet < mmlu_n)
 
 needle = None
 nd = D / "needle" / "grid.json"
@@ -305,15 +316,24 @@ rc_tot = sum(s["recall"][1] for _, s in MS)
 wrc_ok = sum(s["warm_recall"][0] for _, s in MS if s["warm_recall"])
 wrc_tot = sum(s["warm_recall"][1] for _, s in MS if s["warm_recall"])
 na_tot = sum(s["noans"] for _, s in MS)
-fmt_ok = (Q.get("format") or {}).get("ok", True)
-loop_ok = (Q.get("loops") or {}).get("ok", ((Q.get("loops") or {}).get("max_repeats") or 0) < 4)
-any_err = any((S.get(t) or {}).get("failed") or (S.get(t) or {}).get("exit", 0) != 0 for t, _ in TAGS if S.get(t)) or any(s["errors"] for _, s in MS)
+wna_tot = sum(s["warm_noans"] for _, s in MS)
+fmt_ok = (Q.get("format") or {}).get("ok", True) if S else False
+loop_ok = (Q.get("loops") or {}).get("ok", ((Q.get("loops") or {}).get("max_repeats") or 0) < 4) if S else False
+any_err = (
+    any((S.get(t) or {}).get("failed") or (S.get(t) or {}).get("exit", 0) != 0 for t, _ in TAGS if S.get(t))
+    or any(s["errors"] for _, s in MS)
+    or any(r.get("error") for r in (H_.get("short") or []) + (H_.get("long10k") or []))
+    or any(r.get("error") for a_ in ARCH.values() for r in (a_.get("runs") or []))
+    or bool(pr.get("error"))
+    or any(r.get("error") for r in (wc.get("runs") or []))
+)
 all_quality_pass = (
-    (not gold or gold_ok == len(gold))
+    bool(S)
+    and (not gold or gold_ok == len(gold))
     and (not agentic_active or agentic_ok == len(agentic_active))
-    and (rc_ok == rc_tot and na_tot == 0)
+    and (rc_ok == rc_tot and na_tot == 0 and wna_tot == 0)
     and (not wrc_tot or wrc_ok == wrc_tot)
-    and fmt_ok and loop_ok and not any_err
+    and fmt_ok and loop_ok and mmlu_ok and gsm_ok and not any_err
 )
 
 # Pre-compute key metrics for Hero Summary & Shareable Markdown/Text
@@ -372,10 +392,17 @@ if mmax_lab not in ("—", "16K", "128K"):
     add_md_row("Max Context", f"{mmax_lab} Cold Prefill / Decode", f"{num(mmax.get('pre_cold'), 0, 'tok/s')} ({num(mmax.get('ttft_cold'), 1, 's')}) / {num(mmax.get('decode'), 1, 'tok/s')}", mmax.get("pre_cold"), pmmax.get("pre_cold"), True)
 add_md_row("Prefix Cache", "Agent Reuse TTFT (cold → warm)", f"{num(pr.get('cold_ttft_s'), 2, 's')} → {num(warm_reuse_worst, 3, 's')}")
 q_parts = []
-if mmlu_sum:
-    q_parts.append(f"MMLU {mmlu_sum['accuracy']*100:.2f}% ({mmlu_sum['correct']}/{mmlu_sum['n']})")
+if mmlu_sum is not None:
+    m_tag = f"MMLU {(mmlu_sum.get('accuracy') or 0)*100:.2f}% ({mmlu_sum.get('correct', 0)}/{mmlu_n}"
+    if mmlu_errs:
+        m_tag += f", {mmlu_errs} err"
+    q_parts.append(m_tag + ")")
+elif mmlu_present:
+    q_parts.append("MMLU ERROR")
 if gsm is not None:
     q_parts.append(f"GSM8K {gsm:.1f}%")
+elif gsm_present:
+    q_parts.append("GSM8K ERROR")
 q_parts.append(f"Goldens {gold_ok}/{len(gold)}")
 if agentic_active:
     q_parts.append(f"Agentic {agentic_ok}/{len(agentic_active)}")
@@ -582,17 +609,19 @@ P.append(f'<div class="kpi"><div class="kpi-k"><span>Agent Prefix Reuse</span>{d
          f'<div class="kpi-sub">{e(sub4)}</div></div>')
 
 # KPI 5: Accuracy & Quality Gate
-q_hero = f"{mmlu_sum['accuracy']*100:.1f}%" if mmlu_sum else (f"{gsm:.1f}%" if gsm is not None else f"{gold_ok}/{len(gold)}")
-q_label = "MMLU-1140" if mmlu_sum else ("GSM8K Chat" if gsm is not None else "Goldens")
+q_hero = f"{(mmlu_sum.get('accuracy') or 0)*100:.1f}%" if mmlu_sum is not None else (f"{gsm:.1f}%" if gsm is not None else f"{gold_ok}/{len(gold)}")
+q_label = "MMLU-1140" if mmlu_sum is not None else ("GSM8K Chat" if gsm is not None else "Goldens")
 q_subs = []
-if mmlu_sum and gsm is not None:
+if mmlu_sum is not None and mmlu_errs:
+    q_subs.append(f"MMLU {mmlu_errs} err")
+if mmlu_sum is not None and gsm is not None:
     q_subs.append(f"GSM8K {gsm:.1f}%")
 q_subs.append(f"Goldens {gold_ok}/{len(gold)}")
 if agentic_active:
     q_subs.append(f"Agentic {agentic_ok}/{len(agentic_active)}")
 q_subs.append(f"Recall {rc_ok}/{rc_tot}")
-_, d_q = pct_delta(mmlu_sum["accuracy"] * 100 if mmlu_sum else gsm,
-                   (prev_mmlu or {}).get("summary", {}).get("accuracy", 0) * 100 if (mmlu_sum and prev_mmlu) else prev_gsm, True)
+_, d_q = pct_delta((mmlu_sum.get("accuracy") or 0) * 100 if mmlu_sum is not None else gsm,
+                   (prev_mmlu or {}).get("summary", {}).get("accuracy", 0) * 100 if (mmlu_sum is not None and prev_mmlu) else prev_gsm, True)
 P.append(f'<div class="kpi"><div class="kpi-k"><span>{e(q_label)}</span>{d_q}</div>'
          f'<div class="kpi-v">{e(q_hero)}</div>'
          f'<div class="kpi-sub">{e(" · ".join(q_subs))}</div></div>')
@@ -629,8 +658,13 @@ if cw and cw != "none":
 if contended:
     banners.append('<div class="banner warn"><b>Traffic contention detected:</b> '
                    + ", ".join(f"{e(k)} ({v['seconds_above_own']}/{v['seconds']}s)" for k, v in contended.items()) + '</div>')
-if na_tot:
-    banners.append(f'<div class="banner warn"><b>No-answer matrix runs:</b> {na_tot} run(s) exhausted max_tokens during reasoning.</div>')
+if na_tot or wna_tot:
+    banners.append(f'<div class="banner warn"><b>No-answer matrix runs:</b> {na_tot + wna_tot} run(s) exhausted max_tokens during reasoning.</div>')
+if not mmlu_ok:
+    banners.append(f'<div class="banner warn"><b>MMLU gate failed:</b> {mmlu_errs} API error(s), n={mmlu_n}' + (f', {mmlu_nolet} no-letter' if mmlu_nolet else '') + '.</div>')
+if not gsm_ok:
+    gsm_msg = f'invalid responses {gsm_invalid:.1f}% (>5.0%)' if gsm is not None else 'no Accuracy line parsed from gsm8k-chat.log'
+    banners.append(f'<div class="banner warn"><b>GSM8K gate failed:</b> {e(gsm_msg)}.</div>')
 if banners:
     P.append('<div class="banners">' + "".join(banners) + '</div>')
 
@@ -753,20 +787,28 @@ if pr or wc:
 
 # ==================== 5. QUALITY, AGENTIC & ACCURACY GATES ====================
 P.append('<section id="quality"><h2>Quality, Agentic &amp; Accuracy Gates</h2><div class="qgrid">')
-if mmlu_sum:
-    sub_m = f"{mmlu_sum['correct']}/{mmlu_sum['n']} · {mmlu_sum.get('seconds', '?')}s"
+if mmlu_sum is not None:
+    sub_m = f"{mmlu_sum.get('correct', 0)}/{mmlu_n} · {mmlu_sum.get('seconds', '?')}s"
+    if mmlu_errs:
+        sub_m += f" · {mmlu_errs} err"
+    if mmlu_nolet:
+        sub_m += f" · {mmlu_nolet} no-letter"
     if mmlu_agree:
         sub_m += f" · {mmlu_agree[0]}/{mmlu_agree[1]} ({100*mmlu_agree[0]/mmlu_agree[1]:.1f}%) match prev"
-    P.append(f'<div class="qcard ok"><div class="qt">MMLU Letter-Logit</div><div class="qv">{mmlu_sum["accuracy"]*100:.2f}%</div><div class="qs">{e(sub_m)}</div></div>')
+    P.append(f'<div class="qcard {"ok" if mmlu_ok else "warn"}"><div class="qt">MMLU Letter-Logit</div><div class="qv">{(mmlu_sum.get("accuracy") or 0)*100:.2f}%</div><div class="qs">{e(sub_m)}</div></div>')
+elif mmlu_present:
+    P.append('<div class="qcard warn"><div class="qt">MMLU Letter-Logit</div><div class="qv">ERROR</div><div class="qs">Invalid or unreadable mmlu.json</div></div>')
 if gsm is not None:
-    P.append(f'<div class="qcard {"ok" if (gsm_invalid is None or gsm_invalid <= 5.0) else "warn"}"><div class="qt">GSM8K Chat</div><div class="qv">{gsm:.1f}%</div>'
+    P.append(f'<div class="qcard {"ok" if gsm_ok else "warn"}"><div class="qt">GSM8K Chat</div><div class="qv">{gsm:.1f}%</div>'
              f'<div class="qs">invalid {num(gsm_invalid, 1, "%")}</div></div>')
+elif gsm_present:
+    P.append('<div class="qcard warn"><div class="qt">GSM8K Chat</div><div class="qv">ERROR</div><div class="qs">No accuracy line in gsm8k-chat.log</div></div>')
 if gold:
     P.append(f'<div class="qcard {"ok" if gold_ok == len(gold) else "warn"}"><div class="qt">Golden Answers</div><div class="qv">{gold_ok}/{len(gold)}</div><div class="qs">Deterministic short checks</div></div>')
 if agentic_q:
     a_detail = " · ".join(f"{k.replace('_', ' ')}: {'skip' if v.get('skipped') else ('✓' if v.get('ok') else '✗')}" for k, v in agentic_q.items())
     P.append(f'<div class="qcard {"ok" if agentic_ok == len(agentic_active) else "warn"}"><div class="qt">Agentic Checks</div><div class="qv">{agentic_ok}/{len(agentic_active)}</div><div class="qs">{e(a_detail)}</div></div>')
-P.append(f'<div class="qcard {"ok" if (rc_ok == rc_tot and na_tot == 0 and (not wrc_tot or wrc_ok == wrc_tot)) else "warn"}"><div class="qt">Long-Context Recall</div>'
+P.append(f'<div class="qcard {"ok" if (rc_ok == rc_tot and na_tot == 0 and wna_tot == 0 and (not wrc_tot or wrc_ok == wrc_tot)) else "warn"}"><div class="qt">Long-Context Recall</div>'
          f'<div class="qv">{rc_ok}/{rc_tot}' + (f' <span style="font-size:13px;color:var(--mut)">(warm {wrc_ok}/{wrc_tot})</span>' if wrc_tot else '') + '</div>'
          f'<div class="qs">Head/mid/tail archive IDs across all lengths</div></div>')
 lp = Q.get("loops") or {}
@@ -822,7 +864,7 @@ if prev and cfg.get("smoke") != "1":
             add_cmp(f"Matrix {l} cold prefill", s["pre_cold"], PM_MAP[l]["pre_cold"], True, 0, "tok/s")
             add_cmp(f"Matrix {l} cold TTFT", s["ttft_cold"], PM_MAP[l]["ttft_cold"], False, 2, "s")
             add_cmp(f"Matrix {l} decode", s["decode"], PM_MAP[l]["decode"], True, 1, "tok/s")
-    if mmlu_sum and prev_mmlu:
+    if mmlu_sum is not None and prev_mmlu and mmlu_sum.get("accuracy") is not None and (prev_mmlu.get("summary") or {}).get("accuracy") is not None:
         add_cmp("MMLU-1140 accuracy", mmlu_sum["accuracy"] * 100, prev_mmlu["summary"]["accuracy"] * 100, True, 2, "%")
     if gsm is not None and prev_gsm is not None:
         add_cmp("GSM8K accuracy", gsm, prev_gsm, True, 1, "%")
@@ -877,7 +919,7 @@ P.append(f'<li><b>OS / Kernel:</b> {e(host.get("os", "—"))} · {e(host.get("ke
 P.append(f'<li><b>GPUs:</b> {e(gpu_short)} · NVIDIA driver {e(host.get("driver", "?"))}</li>')
 P.append('</ul></div></div>')
 
-P.append('<details><summary>Full Serving Flags &amp; Raw Run Config</summary><pre>' + e((D / "run-config.txt").read_text()) + '</pre></details>')
+P.append('<details><summary>Full Serving Flags &amp; Raw Run Config</summary><pre>' + e((D / "run-config.txt").read_text() if (D / "run-config.txt").exists() else "") + '</pre></details>')
 P.append('</section>')
 
 P.append(f'<footer><span>vllm-honest-bench · self-contained HTML (no CDN) · {e(D.name)}</span><span>Full JSON embedded in #run-data</span></footer>')
@@ -889,3 +931,5 @@ function copyShare(k){navigator.clipboard.writeText(SHARE[k]).then(()=>toast(k==
 function toggleTheme(){const r=document.documentElement;const cur=r.getAttribute('data-theme');const nxt=cur==='dark'?'light':'dark';r.setAttribute('data-theme',nxt);document.getElementById('themeBtn').textContent=nxt==='dark'?'☀️ Light':'🌙 Dark';}
 </script></body></html>""")
 print("\n".join(P))
+if cli.check and not all_quality_pass:
+    raise SystemExit(1)

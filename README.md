@@ -99,8 +99,11 @@ Open `./runs/<run-id>/report.html` in any browser (zero external CDN requests; P
 
 ---
 
+## Exit Codes & Quality Gate (Fail-Closed)
+`honest-bench.sh` runs all enabled stages and always generates the full `report.txt` and `report.html` for diagnostics, then exits with code `1` if any stage failed (`speedbench.py`, `mmlu_eval.py`, `gsm8k_eval_auth.py`) or any active quality gate failed (goldens, agentic checks, cold or warm recall, no-answer runs, strict JSON format, repetition loops, MMLU API errors or empty results, GSM8K invalid rate > 5%, or request failures). It exits `0` only when all active gates pass.
+
 ## Re-rendering Reports Offline
-You can regenerate or re-compare any saved run directory at any time without re-running the benchmark:
+You can regenerate or re-compare any saved run directory at any time without re-running the benchmark (pass `--check` to exit non-zero on gate failures):
 ```bash
 python3 report.py ./runs/<run-dir>
 python3 report_html.py ./runs/<run-dir> --baseline ./runs/<baseline-dir> > report.html

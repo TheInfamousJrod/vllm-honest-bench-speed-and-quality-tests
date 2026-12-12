@@ -138,3 +138,5 @@ summary = {
 Path(a.out).parent.mkdir(parents=True, exist_ok=True)
 Path(a.out).write_text(json.dumps({"summary": summary, "per_subject": subj, "results": res}))
 print(json.dumps(summary))
+if errs > 0 or not rows:
+    raise SystemExit(1)
